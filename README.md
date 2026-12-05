@@ -62,6 +62,17 @@ HackerTube provides an open, agent-ready JSON export of its curated catalog:
 
 ---
 
+## 🛡️ Content Moderation (SeeAPI)
+
+AI generation and user-content ingestion go through a two-layer moderation gate implemented in `src/lib/seeapi-moderation.ts`:
+
+- **Input gate** (before any upstream generation/billing): all user-supplied text fields are moderated together, and image/video inputs are moderated in parallel. Unmoderatable inputs (blob:, relative paths, non-image data URLs) and moderation failures are **Fail-Closed**.
+- **Output gate** (before persisting, charging credits or returning): generated note text is moderated; a blocked result is never returned or billed.
+
+Configure `SEEAPI_API_KEY` in `.env.local` or as a deployment secret (optionally `SEEAPI_BASE_URL`, default `https://api.seeapi.com`). Without a key, moderated endpoints reject requests by design. See `.env.example`. Run the unit tests with `npm test`.
+
+---
+
 ## ⌨️ Keyboard Shortcuts
 
 - `/` : Focus live search

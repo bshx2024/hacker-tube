@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { moderateInput } from "@/lib/seeapi-moderation";
+import { clientIpFrom, moderationBlockedResponse } from "@/lib/moderation-response";
 
 interface SuggestionPayload {
   youtubeUrl: string;
@@ -43,6 +45,26 @@ export async function POST(request: NextRequest) {
       request.headers.get("cf-ipcountry") ||
       request.headers.get("x-country-code") ||
       "unknown";
+
+    // Content moderation gate: every free-text field is user supplied and feeds
+    // the curation pipeline, so it is checked before anything is stored/logged.
+    const moderation = await moderateInput(
+      {
+        texts: [
+          payload.youtubeUrl,
+          payload.title,
+          payload.channelTitle,
+          payload.hnUrl,
+          payload.topic,
+          payload.reason,
+          payload.authorHandle,
+        ],
+      },
+      { ip: clientIpFrom(request) }
+    );
+    if (moderation.blocked) {
+      return moderationBlockedResponse(moderation);
+    }
 
     const record = {
       type: "user_suggestion",

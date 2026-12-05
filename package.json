@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test src/lib/seeapi-moderation.test.ts",
     "analyze:logs": "node scripts/analyze_crawlers.mjs",
     "morning:check": "node scripts/pvuv_morning_check.mjs",
     "sync:hn": "node scripts/sync_hn_videos.mjs",

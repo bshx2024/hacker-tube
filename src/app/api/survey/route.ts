@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
+import { moderateInput } from "@/lib/seeapi-moderation";
+import { clientIpFrom, moderationBlockedResponse } from "@/lib/moderation-response";
 
 export interface SurveySubmissionPayload {
   desiredFeature: string;
@@ -41,6 +43,24 @@ export async function POST(request: NextRequest) {
       "unknown";
 
     const userAgent = request.headers.get("user-agent") || "unknown";
+
+    // Content moderation gate for all free-text survey fields.
+    const moderation = await moderateInput(
+      {
+        texts: [
+          payload.desiredFeature,
+          payload.pricingPreference,
+          payload.role,
+          payload.feedback,
+          payload.contact,
+          payload.source,
+        ],
+      },
+      { ip: clientIpFrom(request) }
+    );
+    if (moderation.blocked) {
+      return moderationBlockedResponse(moderation);
+    }
 
     const record = {
       type: "geek_survey_response",

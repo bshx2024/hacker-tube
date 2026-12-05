@@ -13,6 +13,8 @@ import {
 } from "@/core/services/noteGenerator";
 import { CURATED_VIDEOS } from "@/data/videos";
 import { getStudyNoteForVideo, StudyNote } from "@/data/studyNotes";
+import { collectTextValues, moderateInput, moderateOutput } from "@/lib/seeapi-moderation";
+import { clientIpFrom, moderationBlockedResponse } from "@/lib/moderation-response";
 
 export async function POST(req: NextRequest) {
   try {
@@ -149,7 +151,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Step 4: Fetch Metadata and Check for Cross-Video Near-Duplicates (Gefei SEO Rule)
+    // Step 4: Input moderation gate. Runs after auth/credit checks but before
+    // any upstream YouTube/LLM work, so blocked requests are never billed.
+    const clientIp = clientIpFrom(req);
+    const urlGate = await moderateInput({ texts: [url] }, { userId: session.user.id, ip: clientIp });
+    if (urlGate.blocked) {
+      return moderationBlockedResponse(urlGate);
+    }
+
+    // Step 5: Fetch Metadata and Check for Cross-Video Near-Duplicates (Gefei SEO Rule)
     const meta = await fetchYouTubeMeta(youtubeId);
 
     // 4a. Check if this lecture is already in CURATED_VIDEOS by title similarity
@@ -218,6 +228,19 @@ export async function POST(req: NextRequest) {
 
     // Step 5: Fetch Transcript & Generate Deep Structured Study Note
     const transcriptData = await fetchYouTubeTranscript(youtubeId);
+
+    // Step 5a: Moderate the actual model input (title, channel and the transcript
+    // slice that is sent to the LLM) before calling the generation API.
+    const modelInputGate = await moderateInput(
+      {
+        texts: [meta.title, meta.channelTitle, transcriptData.rawText.slice(0, 25000)],
+      },
+      { userId: session.user.id, ip: clientIp }
+    );
+    if (modelInputGate.blocked) {
+      return moderationBlockedResponse(modelInputGate);
+    }
+
     const result = await generateStudyNote({
       youtubeId,
       title: meta.title,
@@ -225,6 +248,17 @@ export async function POST(req: NextRequest) {
       transcript: transcriptData.rawText,
       segments: transcriptData.segments,
     });
+
+    // Step 5b: Output moderation gate. Runs before persisting the note, charging
+    // credits or returning anything to the client. A blocked note is never shown
+    // and never billed.
+    const outputModeration = await moderateOutput(
+      { texts: collectTextValues(result.studyNote) },
+      { userId: session.user.id, ip: clientIp }
+    );
+    if (outputModeration.blocked) {
+      return moderationBlockedResponse(outputModeration);
+    }
 
     // Step 6: Anti-Thin Content Guardrail
     const status = result.wordCount >= 1200 ? "published" : "private";
